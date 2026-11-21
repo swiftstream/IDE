@@ -17,11 +17,6 @@ No entries are imported automatically from source `TODO` comments. Source TODOs 
 
 These entries were deliberately promoted by the maintainer after the IDE 1.18.0 working tree was reconciled and the previously protected WIP was committed separately. A referenced scaffold, class, menu item, placeholder, or comment is not evidence that the capability is currently supported.
 
-- IDEA-001 — Editable build/run arguments for Pure and Server — Pure/Server — preserve the unfinished arguments-control concept without presenting the current placeholder as product behavior.
-  - Current scaffold: `PureStream.argsMenuElement()` registers `DebugBuildArguments` with an empty command handler, a hardcoded example value `--static-swift-stdlib -Xlinker -ljemalloc`, and a still-commented menu insertion.
-  - Source anchors: commit `fd8c2017037d9bec9c62046d28a2b08d241967a4`; `src/streams/pure/pureStream.ts`.
-  - Completion boundary: define whether arguments are build-only, run-only, or both; define debug/release and target scoping; provide editable persisted values instead of the hardcoded example; thread the selected arguments into the actual build/run commands; expose the UI intentionally; add focused tests.
-
 - IDEA-002 — Embedded build-system discovery and orchestration — Embedded — turn the preserved ESP32/Raspberry Pi Pico/STM32/NRF build notes into deterministic project behavior.
   - Current scaffold: comments describe ESP-IDF via `idf.py`, Makefile projects, CMake/Ninja configure-and-build flows, fallback `build.sh`/ELF scripts, board environment variables, build-cache clearing, and prompting for a first build to enable autocomplete.
   - Source anchors: commit `4d60b74d0ff2ae24e382789c5fc9c7078b2a22e1`; `src/streams/embedded/commands/build.ts`.

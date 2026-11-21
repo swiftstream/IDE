@@ -119,7 +119,6 @@ export class ServerStream extends PureStream {
     //       and build/run any target (pure,server,web,android,embedded)
 
     // TODO: make sure mimalloc is used for musl (or even glibc?)
-    // TODO: Debug menu items: Arguments: additional arguments for build/run
     // TODO: remember about FoundationEssentials to reduce binary size https://github.com/apple/swift-argument-parser/pull/674
 
     // TODO: deploy by SFTP (конфигурации в JSON)
