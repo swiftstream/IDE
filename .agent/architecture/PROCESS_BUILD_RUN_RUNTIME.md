@@ -50,3 +50,17 @@ Plans and delegated verification must name those effects and never launch live/d
 
 When a build/test/device/live result is used as load-bearing acceptance evidence, record enough source/command/environment identity to know which candidate it validated. If source materially changes afterward, treat old runtime evidence as stale for the changed behavior.
 
+## `PROC-009` — Embedded Schemes Own Build Orchestration
+
+For Embedded projects, build-system discovery initializes project configuration; it is not a runtime authority after a scheme is persisted.
+
+The selected scheme owns its build system, build folder, build configuration, binary/target name, environment, and configured pre-build/build/clean commands. Build, configure, rebuild, clean, artifact lookup, and flash preparation must consume those persisted values rather than silently re-detecting or re-selecting equivalent state.
+
+SwiftPM Embedded builds therefore use the persisted scheme target instead of the current global Swift target selection.
+
+## `PROC-010` — Task Queues Reach a Terminal Result
+
+A cancellable task runner must settle every accepted operation. Cancellation and non-zero task completion must not leave queued promises unresolved.
+
+For the Embedded task runner, queued work resolves unsuccessful when cancellation or a preceding task failure invalidates it, while the runner must remain reusable after cancellation. Changes to this lifecycle require real VS Code Task-boundary coverage for success, non-zero exit, cancellation, queued work, and subsequent reuse.
+

@@ -2,6 +2,7 @@
 ## [Unreleased]
 ### Added
 - Pure and Server streams now support editable workspace-persisted build and run arguments for separate debug and release configurations.
+- Embedded projects now use deterministic build-system discovery with persisted scheme-owned build orchestration, including Configure Build, Rebuild, Clean Build, and first-build autocomplete preparation.
 ## [1.19.0] - 2026-11-21
 ### Added
 - Added official Swift 6.4.3 toolchains and SDK artifacts for Android, WebAssembly, and Static Linux, including Ubuntu 24.04 ARM64 and x86_64 toolchains.

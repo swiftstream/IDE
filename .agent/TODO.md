@@ -17,11 +17,6 @@ No entries are imported automatically from source `TODO` comments. Source TODOs 
 
 These entries were deliberately promoted by the maintainer after the IDE 1.18.0 working tree was reconciled and the previously protected WIP was committed separately. A referenced scaffold, class, menu item, placeholder, or comment is not evidence that the capability is currently supported.
 
-- IDEA-002 — Embedded build-system discovery and orchestration — Embedded — turn the preserved ESP32/Raspberry Pi Pico/STM32/NRF build notes into deterministic project behavior.
-  - Current scaffold: comments describe ESP-IDF via `idf.py`, Makefile projects, CMake/Ninja configure-and-build flows, fallback `build.sh`/ELF scripts, board environment variables, build-cache clearing, and prompting for a first build to enable autocomplete.
-  - Source anchors: commit `4d60b74d0ff2ae24e382789c5fc9c7078b2a22e1`; `src/streams/embedded/commands/build.ts`.
-  - Completion boundary: define deterministic build-system detection priority per Embedded branch; implement configure/build/rebuild/clean execution; handle required board variables such as `PICO_BOARD`, `STM_BOARD`, and NRF board selection; persist the chosen build-system details in project-owned configuration; provide a safe first-build/autocomplete flow; validate each supported branch independently.
-
 - IDEA-003 — Embedded hot rebuild control — Embedded — retain the intended hot-rebuild UX that is currently only a commented sidebar sketch.
   - Current scaffold: `debugOptionItems()` now has an empty mutable items list containing a commented `Hot rebuild` dependency sketch, with an explicit ESP32 exclusion in the draft condition.
   - Source anchors: commit `4d60b74d0ff2ae24e382789c5fc9c7078b2a22e1`; `src/streams/embedded/embeddedStream.ts`.
