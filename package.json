@@ -106,6 +106,34 @@
           "default": "Standard (glibc)",
           "uniqueItems": true
         },
+        "swift.debugBuildArguments": {
+          "order": 50,
+          "type": "string",
+          "scope": "resource",
+          "default": "",
+          "description": "Additional SwiftPM arguments for Pure and Server debug builds. Structural options such as product, build path, SDK, target, and configuration are managed by Swift Stream."
+        },
+        "swift.debugRunArguments": {
+          "order": 51,
+          "type": "string",
+          "scope": "resource",
+          "default": "",
+          "description": "Arguments passed to Pure and Server executables when running or starting a debug session."
+        },
+        "swift.releaseBuildArguments": {
+          "order": 52,
+          "type": "string",
+          "scope": "resource",
+          "default": "",
+          "description": "Additional SwiftPM arguments for Pure and Server release builds. Structural options such as product, build path, SDK, target, and configuration are managed by Swift Stream."
+        },
+        "swift.releaseRunArguments": {
+          "order": 53,
+          "type": "string",
+          "scope": "resource",
+          "default": "",
+          "description": "Arguments passed to Pure and Server release executables when running."
+        },
         "swift.clearLogBeforeBuild": {
           "order": 7,
           "type": "boolean",

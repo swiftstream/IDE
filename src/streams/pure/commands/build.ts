@@ -11,6 +11,8 @@ let hasRestartedLSP = false
 
 export async function buildCommand(stream: PureStream, buildMode: PureBuildMode) {
     if (isBuildingDebug || stream.isAnyHotBuilding()) { return }
+    const swiftArgs = stream.buildArguments(false)
+    if (swiftArgs === undefined) return
     const measure = new TimeMeasure()
     const abortHandler = stream.setAbortBuildingDebugHandler(() => {
         measure.finish()
@@ -51,6 +53,7 @@ export async function buildCommand(stream: PureStream, buildMode: PureBuildMode)
             mode: buildMode,
             release: false,
             force: true,
+            swiftArgs,
             abortHandler: abortHandler
         })
         measure.finish()
@@ -106,6 +109,8 @@ export async function rebuildSwift(
         print(`🙅‍♂️ Hot rebuilding skipped because no debug target is selected`, LogLevel.Detailed)
         return
     }
+    const swiftArgs = stream.buildArguments(false)
+    if (swiftArgs === undefined) return
 
     const measure = new TimeMeasure()
     const abortHandler = stream.setAbortBuildingDebugHandler(() => {
@@ -129,6 +134,7 @@ export async function rebuildSwift(
             mode: buildMode,
             release: false,
             force: true,
+            swiftArgs,
             abortHandler
         })
 

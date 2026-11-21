@@ -8,6 +8,8 @@ import { isString } from '../../../helpers/isString'
 
 export async function buildRelease(stream: PureStream, buildMode: PureBuildMode, successCallback?: any) {
     if (isBuildingRelease) { return }
+    const swiftArgs = stream.buildArguments(true)
+    if (swiftArgs === undefined) return
     const measure = new TimeMeasure()
     const abortHandler = stream.setAbortBuildingReleaseHandler(() => {
         measure.finish()
@@ -47,6 +49,7 @@ export async function buildRelease(stream: PureStream, buildMode: PureBuildMode,
             mode: buildMode,
             release: true,
             force: true,
+            swiftArgs,
             abortHandler: abortHandler
         })
         measure.finish()

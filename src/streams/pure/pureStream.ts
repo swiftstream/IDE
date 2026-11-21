@@ -1,6 +1,6 @@
 import * as fs from 'fs'
 import * as path from 'path'
-import { commands, ConfigurationChangeEvent, DebugSession, FileDeleteEvent, FileRenameEvent, TextDocument, window, workspace } from 'vscode'
+import { commands, ConfigurationChangeEvent, ConfigurationTarget, DebugSession, FileDeleteEvent, FileRenameEvent, TextDocument, window, workspace } from 'vscode'
 import { isBuildingDebug, isBuildingRelease, Stream } from '../stream'
 import { Dependency, SideTreeItem } from '../../sidebarTreeView'
 import { ContextKey, extensionContext, isInContainer, projectDirectory, sidebarTreeView } from '../../extension'
@@ -12,6 +12,7 @@ import { env } from 'process'
 import { DevContainerConfig } from '../../devContainerConfig'
 import { getPureArtifactURLForToolchain } from '../../commands/toolchain'
 import { pathToCompiledBinary, Swift, SwiftBuildMode } from '../../swift'
+import { parseCommandLineArguments, PureArgumentKind, pureArgumentSettingKey, validateAdditionalSwiftBuildArguments } from './arguments'
 
 export enum PureBuildMode {
 	Standard = 'Standard (glibc)',
@@ -51,6 +52,14 @@ export class PureStream extends Stream {
 			this.setDebugBuildMode()
         if (event.affectsConfiguration('swift.releaseBuildMode'))
 			this.setReleaseBuildMode()
+        const argumentSettings = [
+            pureArgumentSettingKey(false, 'build'),
+            pureArgumentSettingKey(false, 'run'),
+            pureArgumentSettingKey(true, 'build'),
+            pureArgumentSettingKey(true, 'run')
+        ]
+        if (argumentSettings.some(key => event.affectsConfiguration(key)))
+            sidebarTreeView?.refresh()
     }
     
     isDebugBuilt(target: string, buildMode: PureBuildMode): boolean {
@@ -81,7 +90,8 @@ export class PureStream extends Stream {
         extensionContext.subscriptions.push(commands.registerCommand(this.debugTargetElement().id, async () => await this.chooseTarget({ release: false, alwaysShowList: true, withProgress: true }) ))
         extensionContext.subscriptions.push(commands.registerCommand(this.releseBuildModeElement().id, async () => await this.changeBuildMode({ debug: false }) ))
         extensionContext.subscriptions.push(commands.registerCommand(this.releaseTargetElement().id, async () => await this.chooseTarget({ release: true, alwaysShowList: true, withProgress: true }) ))
-        extensionContext.subscriptions.push(commands.registerCommand(this.argsMenuElement().id, async () => {}))
+        extensionContext.subscriptions.push(commands.registerCommand(SideTreeItem.DebugArguments, async () => await this.changeArguments({ release: false })))
+        extensionContext.subscriptions.push(commands.registerCommand(SideTreeItem.ReleaseArguments, async () => await this.changeArguments({ release: true })))
     }
 
     debugBuildModeElement = () => new Dependency({
@@ -112,12 +122,80 @@ export class PureStream extends Stream {
         tooltip: 'Release Target To Build/Run/Test',
         icon: 'target'
     })
-    argsMenuElement = () => new Dependency({
-        id: `DebugBuildArguments`,
-        label: 'Arguments',
-        version: '--static-swift-stdlib -Xlinker -ljemalloc',
-        icon: 'symbol-constant'
-    })
+    private rawArguments(release: boolean, kind: PureArgumentKind): string {
+        return workspace.getConfiguration().get<string>(pureArgumentSettingKey(release, kind), '')
+    }
+
+    private argumentErrorMessage(error: unknown): string {
+        return error instanceof Error ? error.message : `${error}`
+    }
+
+    private parsedArguments(release: boolean, kind: PureArgumentKind): string[] | undefined {
+        try {
+            const args = parseCommandLineArguments(this.rawArguments(release, kind))
+            if (kind === 'build') validateAdditionalSwiftBuildArguments(args)
+            return args
+        } catch (error) {
+            window.showErrorMessage(
+                `Invalid ${release ? 'release' : 'debug'} ${kind} arguments: ${this.argumentErrorMessage(error)}`
+            )
+            return undefined
+        }
+    }
+
+    buildArguments(release: boolean): string[] | undefined {
+        return this.parsedArguments(release, 'build')
+    }
+
+    runArguments(release: boolean): string[] | undefined {
+        return this.parsedArguments(release, 'run')
+    }
+
+    private argumentsElement(release: boolean): Dependency {
+        const buildArguments = this.rawArguments(release, 'build')
+        const runArguments = this.rawArguments(release, 'run')
+        const isConfigured = buildArguments.trim().length > 0 || runArguments.trim().length > 0
+        return new Dependency({
+            id: release ? SideTreeItem.ReleaseArguments : SideTreeItem.DebugArguments,
+            label: 'Arguments',
+            version: isConfigured ? 'Configured' : 'None',
+            tooltip: `Build: ${buildArguments || '(none)'}\nRun: ${runArguments || '(none)'}`,
+            icon: 'symbol-constant'
+        })
+    }
+
+    private async changeArguments(options: { release: boolean }) {
+        const buildOption = 'Build arguments'
+        const runOption = 'Run arguments'
+        const selected = await window.showQuickPick([buildOption, runOption], {
+            placeHolder: `Choose ${options.release ? 'release' : 'debug'} arguments to edit`
+        })
+        if (!selected) return
+
+        const kind: PureArgumentKind = selected === buildOption ? 'build' : 'run'
+        const key = pureArgumentSettingKey(options.release, kind)
+        const value = await window.showInputBox({
+            value: this.rawArguments(options.release, kind),
+            prompt: kind === 'build'
+                ? 'Additional SwiftPM build arguments'
+                : 'Arguments passed to the executable',
+            placeHolder: kind === 'build'
+                ? '-Xswiftc -DDEBUG -Xlinker -ljemalloc'
+                : '--host 0.0.0.0 --message "hello world"',
+            validateInput: input => {
+                try {
+                    const args = parseCommandLineArguments(input)
+                    if (kind === 'build') validateAdditionalSwiftBuildArguments(args)
+                    return null
+                } catch (error) {
+                    return this.argumentErrorMessage(error)
+                }
+            }
+        })
+        if (value === undefined) return
+        await workspace.getConfiguration().update(key, value, ConfigurationTarget.Workspace)
+        sidebarTreeView?.refresh()
+    }
 
     onDidRenameFiles(event: FileRenameEvent) {
         super.onDidRenameFiles(event)
@@ -402,6 +480,8 @@ export class PureStream extends Stream {
             sidebarTreeView?.refresh()
             return
         }
+        const args = this.runArguments(false)
+        if (args === undefined) return
         await this.swift.askToChooseTargetIfNeeded({ release: false })
         if (!this.swift.selectedDebugTarget) 
             throw `Please select Swift target to run`
@@ -416,7 +496,7 @@ export class PureStream extends Stream {
         }
         const debugConfig = pureDebugConfig({
             target: this.swift.selectedDebugTarget,
-            args: [],
+            args,
             program: pathToBinary
         })
         await commands.executeCommand('debug.startFromConfig', debugConfig)
@@ -450,6 +530,8 @@ export class PureStream extends Stream {
                 return
             }
         }
+        const args = this.runArguments(options.release)
+        if (args === undefined) return
         await this.swift.askToChooseTargetIfNeeded({ release: options.release })
         const selectedTarget = this.swift.selectedTarget({ release: options.release })
         if (!selectedTarget)
@@ -466,7 +548,7 @@ export class PureStream extends Stream {
         const runningTask = await this.swift.startRunTask({
             release: options.release,
             pathToBinary: pathToBinary,
-            args: []
+            args
         })
         if (options.release) {
             this.setRunningReleaseTarget(true)
@@ -514,13 +596,14 @@ export class PureStream extends Stream {
 		await Promise.all(this.features().map(async (feature) => {
             items.push(...(await super.debugOptionItems()))
         }))
-        // items.push(this.argsMenuElement())
+        items.push(this.argumentsElement(false))
 		return items
 	}
     async defaultReleaseItems(): Promise<Dependency[]> {
         let items: Dependency[] = []
         if (Swift.v6Mode) items.push(this.releseBuildModeElement())
         items.push(this.releaseTargetElement())
+        items.push(this.argumentsElement(true))
         return [
             ...items,
             ...(await super.defaultReleaseItems())

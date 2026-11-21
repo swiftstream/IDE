@@ -13,6 +13,7 @@ export async function buildExecutableTarget(options: {
     target: string,
     release: boolean,
     force: boolean,
+    swiftArgs?: string[],
     abortHandler: AbortHandler
 }) {
     if (!options.force && !doesModifiedAnySwiftFile(options.type ?? SwiftBuildType.Native)) {
@@ -32,6 +33,7 @@ export async function buildExecutableTarget(options: {
             mode: pureBuildModeToSwiftBuildMode(options.mode),
             targetName: options.target,
             release: options.release,
+            swiftArgs: options.swiftArgs,
             abortHandler: options.abortHandler,
             androidSDKCompileVersion: undefined,
             progressHandler: (p) => {
