@@ -1,7 +1,8 @@
 import * as fs from 'fs'
 import JSON5 from 'json5'
 import { projectDirectory, sidebarTreeView } from './extension'
-import { EmbeddedBuildSystem, EmbeddedStream, stringToBuildSystem } from './streams/embedded/embeddedStream'
+import type { EmbeddedStream } from './streams/embedded/embeddedStream'
+import { defaultEmbeddedBuildFolder, embeddedBuildShellScripts, EmbeddedBuildSystem, stringToBuildSystem } from './embeddedBuildSystem'
 import { DevContainerConfig, EmbeddedBranch } from './devContainerConfig'
 import { AbortHandler } from './bash'
 import { window } from 'vscode'
@@ -236,11 +237,7 @@ export async function chooseScheme(
             binaryName = customBinaryName
         }
         let buildSystem: EmbeddedBuildSystem = stream.detectedBuildSystem
-        switch (await window.showQuickPick(['Yes', 'No', 'I don\'t know'], {
-            title: 'Build System',
-            placeHolder: `${stream.detectedBuildSystem} is your build system, correct?`
-        })) {
-        case 'No':
+        const chooseBuildSystem = async (): Promise<EmbeddedBuildSystem | undefined> => {
             const selectedBuildSystem = await window.showQuickPick([
                 EmbeddedBuildSystem.SwiftPM,
                 EmbeddedBuildSystem.ShellScript,
@@ -248,14 +245,27 @@ export async function chooseScheme(
                 EmbeddedBuildSystem.CMake
             ], {
                 title: 'Build System',
-                placeHolder: `Please choose an appropriate build system`
+                placeHolder: 'Please choose an appropriate build system'
             })
             if (!selectedBuildSystem) return undefined
-            const bs = stringToBuildSystem(selectedBuildSystem)
-            if (bs === EmbeddedBuildSystem.Unknown) return undefined
-            buildSystem = bs
-            break
-        default: break
+            const selected = stringToBuildSystem(selectedBuildSystem)
+            return selected === EmbeddedBuildSystem.Unknown ? undefined : selected
+        }
+        if (buildSystem === EmbeddedBuildSystem.Unknown) {
+            const selected = await chooseBuildSystem()
+            if (!selected) return undefined
+            buildSystem = selected
+        } else {
+            const confirmation = await window.showQuickPick(['Yes', 'No', 'I don\'t know'], {
+                title: 'Build System',
+                placeHolder: `${stream.detectedBuildSystem} is your build system, correct?`
+            })
+            if (!confirmation) return undefined
+            if (confirmation !== 'Yes') {
+                const selected = await chooseBuildSystem()
+                if (!selected) return undefined
+                buildSystem = selected
+            }
         }
         switch (buildSystem) {
         case EmbeddedBuildSystem.SwiftPM:
@@ -268,8 +278,13 @@ export async function chooseScheme(
             const shFiles = fs.readdirSync(projectDirectory!, { withFileTypes: true })
                 .filter(x => x.isFile() && x.name.endsWith('.sh'))
                 .map(x => x.name)
-            if (shFiles.length > 0) {
-                shellScript = await window.showQuickPick(shFiles, {
+            const buildScripts = embeddedBuildShellScripts(shFiles)
+            const otherScripts = shFiles
+                .filter(x => !buildScripts.includes(x))
+                .sort((lhs, rhs) => lhs.localeCompare(rhs))
+            const shellScripts = [...buildScripts, ...otherScripts]
+            if (shellScripts.length > 0) {
+                shellScript = await window.showQuickPick(shellScripts, {
                     title: 'Build Configuration',
                     placeHolder: `Choose your build shell script`
                 })
@@ -330,6 +345,7 @@ export interface SchemePreBuild {
 
 export interface SchemeBuild {
     system: EmbeddedBuildSystem
+    args?: string[]
     commands?: AnyCommand[]
     env?: Record<string, string>
 }
@@ -369,19 +385,11 @@ export interface Config {
     schemes?: Scheme[]
 }
 
-export function buildFolderBySystem(buildSystem: EmbeddedBuildSystem) {
-    switch (buildSystem) {
-        case EmbeddedBuildSystem.CMake:
-            return 'build'
-        case EmbeddedBuildSystem.Makefile:
-            return 'build'
-        case EmbeddedBuildSystem.ShellScript:
-            return 'build'
-        case EmbeddedBuildSystem.SwiftPM:
-            return '.build'
-        default:
-            return 'build'
-    }
+export function buildFolderBySystem(
+    buildSystem: EmbeddedBuildSystem,
+    branch: EmbeddedBranch = EmbeddedBranch.Unknown
+) {
+    return defaultEmbeddedBuildFolder(branch, buildSystem)
 }
 
 export async function generateEmbeddedStreamScheme(
@@ -399,9 +407,10 @@ export async function generateEmbeddedStreamScheme(
         stm32TargetChip?: string
     }
 ): Promise<Scheme> {
-    const buildFolder = buildFolderBySystem(buildSystem)
+    const buildFolder = buildFolderBySystem(buildSystem, stream.branch)
     const universalCleanCommand: AnyCommand = {
-        command: `[ -d ${buildFolder} ] && rm -rf ${buildFolder}/* ${buildFolder}/.[!.]*`
+        command: 'rm',
+        args: ['-rf', buildFolder]
     }
     function cmakeBuild(env?: Record<string, string>): SchemeBuild {
         return {

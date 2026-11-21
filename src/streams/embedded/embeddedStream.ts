@@ -6,24 +6,13 @@ import { Dependency, SideTreeItem } from '../../sidebarTreeView'
 import { ContextKey, extensionContext, isInContainer, projectDirectory, sidebarTreeView } from '../../extension'
 import { DevContainerConfig, EmbeddedBranch } from '../../devContainerConfig'
 import { AbortHandler } from '../../bash'
-import { buildFolderBySystem, chooseScheme, EmbeddedStreamConfig, Scheme, SchemeBuildConfiguration } from '../../embeddedStreamConfig'
+import { chooseScheme, EmbeddedStreamConfig, Scheme, SchemeBuildConfiguration } from '../../embeddedStreamConfig'
 import { EmbeddedBuildTaskRunner } from '../../embeddedBuildTaskRunner'
 import { buildCommand } from './commands/build'
 import { pathToCompiledBinary, SwiftBuildMode } from '../../swift'
 import { flashCommand } from './commands/flash'
-
-export enum EmbeddedBuildSystem {
-    SwiftPM = 'SwiftPM',
-    Makefile = 'Makefile',
-    CMake = 'CMake',
-    ShellScript = 'ShellScript',
-    Unknown = 'Unknown'
-}
-export function stringToBuildSystem(v: string): EmbeddedBuildSystem {
-    return Object.values(EmbeddedBuildSystem).includes(v.toUpperCase() as EmbeddedBuildSystem)
-        ? v.toUpperCase() as EmbeddedBuildSystem
-        : EmbeddedBuildSystem.Unknown
-}
+import { cleanBuildCommand, configureBuildCommand, rebuildCommand } from './commands/maintenance'
+import { detectEmbeddedBuildSystem, EmbeddedBuildSystem, resolveEmbeddedBuildFolder } from '../../embeddedBuildSystem'
 
 export class EmbeddedStream extends Stream {
     branch: EmbeddedBranch = EmbeddedBranch.Unknown
@@ -50,13 +39,23 @@ export class EmbeddedStream extends Stream {
         let autoselected = false
         EmbeddedStreamConfig.transaction(x => {
             autoselected = x.autoselectScheme()
-            const s = x.autoselectScheme()
-            if (!autoselected) autoselected = s
         })
         if (autoselected) sidebarTreeView?.refresh()
+        this.offerFirstBuildForAutocompleteIfNeeded()
     }
 
-    buildSystemHasCMake = false
+    private didOfferFirstBuildForAutocomplete = false
+
+    private offerFirstBuildForAutocompleteIfNeeded(scheme: Scheme | undefined = this.selectedScheme()) {
+        if (this.didOfferFirstBuildForAutocomplete || !scheme || !this.isFreshBuild(scheme)) return
+        this.didOfferFirstBuildForAutocomplete = true
+        window.showInformationMessage(
+            `Build ${scheme.title} once to prepare build metadata and improve autocomplete?`,
+            'Build'
+        ).then(async action => {
+            if (action === 'Build') await this.buildDebug()
+        })
+    }
 
     hasSwiftPackage(): boolean {
         return fs.existsSync(path.join(projectDirectory!, 'Package.swift'))
@@ -66,24 +65,31 @@ export class EmbeddedStream extends Stream {
     }
 
     private _detectBuildSystem() {
-        if (this.hasSwiftPackage()) {
-            this.detectedBuildSystem = EmbeddedBuildSystem.SwiftPM
-        }
-        if (fs.existsSync(path.join(projectDirectory!, 'CMakeLists.txt'))) {
-            this.detectedBuildSystem = EmbeddedBuildSystem.CMake
-            this.buildSystemHasCMake = true
-        }
-        if (fs.existsSync(path.join(projectDirectory!, 'Makefile'))) {
-            this.detectedBuildSystem = EmbeddedBuildSystem.Makefile
-        }
-        if (fs.readdirSync(projectDirectory!).some(x => x.endsWith('.sh'))) {
-            this.detectedBuildSystem = EmbeddedBuildSystem.ShellScript
-        }
+        const entries = fs.readdirSync(projectDirectory!, { withFileTypes: true })
+        this.detectedBuildSystem = detectEmbeddedBuildSystem(this.branch, {
+            hasSwiftPackage: entries.some(x => x.isFile() && x.name === 'Package.swift'),
+            hasCMakeLists: entries.some(x => x.isFile() && x.name === 'CMakeLists.txt'),
+            hasMakefile: entries.some(x => x.isFile() && x.name === 'Makefile'),
+            shellScripts: entries
+                .filter(x => x.isFile() && x.name.endsWith('.sh'))
+                .map(x => x.name)
+        })
     }
 
     async onDidChangeConfiguration(event: ConfigurationChangeEvent) {
         super.onDidChangeConfiguration(event)
 
+    }
+
+    buildFolder(scheme: Scheme): string {
+        return resolveEmbeddedBuildFolder(this.branch, scheme.build.system, scheme.buildFolder)
+    }
+
+    isFreshBuild(scheme: Scheme): boolean {
+        const folder = path.join(projectDirectory!, this.buildFolder(scheme))
+        if (!fs.existsSync(folder)) return true
+        if (!fs.statSync(folder).isDirectory()) return true
+        return fs.readdirSync(folder).length === 0
     }
 
     isDebugBuilt(scheme: Scheme): boolean {
@@ -117,23 +123,23 @@ export class EmbeddedStream extends Stream {
         switch (this.branch) {
         case EmbeddedBranch.ESP32:
             return path.join(
-                scheme.buildFolder ?? buildFolderBySystem(scheme.build.system),
+                this.buildFolder(scheme),
                 `${scheme.binaryName}.bin`
             )
         case EmbeddedBranch.NRF:
             return path.join(
-                scheme.buildFolder ?? buildFolderBySystem(scheme.build.system),
+                this.buildFolder(scheme),
                 'zephyr',
                 `${scheme.binaryName}.hex`
             )
         case EmbeddedBranch.RASPBERRY:
             return path.join(
-                scheme.buildFolder ?? buildFolderBySystem(scheme.build.system),
+                this.buildFolder(scheme),
                 `${scheme.binaryName}.uf2`
             )
         case EmbeddedBranch.STM32:
             return path.join(
-                scheme.buildFolder ?? buildFolderBySystem(scheme.build.system),
+                this.buildFolder(scheme),
                 `${scheme.binaryName}.hex`
             )
         }
@@ -147,6 +153,18 @@ export class EmbeddedStream extends Stream {
         extensionContext.subscriptions.push(commands.registerCommand('FlashFirmware', async () => { await this.flash() }))
         extensionContext.subscriptions.push(commands.registerCommand(this.flashElement().id, async () => await this.flash() ))
         extensionContext.subscriptions.push(commands.registerCommand(this.simulatorElement().id, async () => this.openSimulator() ))
+        extensionContext.subscriptions.push(commands.registerCommand(SideTreeItem.ConfigureEmbeddedBuild, async () => {
+            const scheme = await this.getSelectedSchemeOrChoose({ release: false })
+            if (scheme) await configureBuildCommand(this, scheme)
+        }))
+        extensionContext.subscriptions.push(commands.registerCommand(SideTreeItem.RebuildEmbeddedBuild, async () => {
+            const scheme = await this.getSelectedSchemeOrChoose({ release: false })
+            if (scheme) await rebuildCommand(this, scheme)
+        }))
+        extensionContext.subscriptions.push(commands.registerCommand(SideTreeItem.CleanEmbeddedBuild, async () => {
+            const scheme = await this.getSelectedSchemeOrChoose({ release: false })
+            if (scheme) await cleanBuildCommand(this, scheme)
+        }))
     }
 
     debugSchemeElement() {
@@ -242,6 +260,8 @@ export class EmbeddedStream extends Stream {
             x.setSelectedScheme(scheme)
         })
         sidebarTreeView?.refresh()
+        this.offerFirstBuildForAutocompleteIfNeeded(scheme)
+        return scheme
     }
     
     async getSelectedSchemeOrChoose(options: {
@@ -313,6 +333,28 @@ export class EmbeddedStream extends Stream {
     async projectItems(): Promise<Dependency[]> { return [] }
     async maintenanceItems(): Promise<Dependency[]> {
         let items: Dependency[] = []
+        const scheme = this.selectedScheme()
+        if (scheme) {
+            if (scheme.preBuild !== undefined || scheme.build.system === EmbeddedBuildSystem.CMake) {
+                items.push(new Dependency({
+                    id: SideTreeItem.ConfigureEmbeddedBuild,
+                    label: 'Configure Build',
+                    icon: 'tools'
+                }))
+            }
+            if (scheme.clean) {
+                items.push(new Dependency({
+                    id: SideTreeItem.RebuildEmbeddedBuild,
+                    label: 'Rebuild',
+                    icon: 'sync'
+                }))
+                items.push(new Dependency({
+                    id: SideTreeItem.CleanEmbeddedBuild,
+                    label: 'Clean Build',
+                    icon: 'trash'
+                }))
+            }
+        }
         if (this.hasSwiftPackage()) {
             items.push(new Dependency({
                 id: SideTreeItem.ResolvePackages,

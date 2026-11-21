@@ -54,13 +54,14 @@ export class EmbeddedBuildTaskRunner implements TaskProvider, CancellableTaskRun
         return new Promise<boolean>((resolve, reject) => {
             this.taskQueue.push({ command, resolve, reject })
             if (!this.running) {
+                this.wasCancelled = false
                 this.runNext()
             }
         })
     }
 
     private async runNext() {
-        if (this.taskQueue.length === 0 || this.wasCancelled) {
+        if (this.taskQueue.length === 0) {
             this.running = false
             return
         }
@@ -88,10 +89,20 @@ export class EmbeddedBuildTaskRunner implements TaskProvider, CancellableTaskRun
         const success = await this.runAndWait(task)
         resolve(success)
 
-        if (success && !this.wasCancelled) {
+        if (this.wasCancelled) {
+            this.running = false
+            this.wasCancelled = false
+            if (this.taskQueue.length > 0) {
+                await this.runNext()
+            }
+            return
+        }
+        if (success) {
             await this.runNext()
         } else {
             this.running = false
+            const queuedBuilds = this.taskQueue.splice(0)
+            queuedBuilds.forEach(queuedBuild => queuedBuild.resolve(false))
         }
     }
 
@@ -106,15 +117,22 @@ export class EmbeddedBuildTaskRunner implements TaskProvider, CancellableTaskRun
             })
             tasks.executeTask(task).then(execution => {
                 this.currentExecution = execution
+            }, () => {
+                disposable.dispose()
+                this.currentExecution = undefined
+                resolve(false)
             })
         })
     }
 
     public cancel() {
         this.wasCancelled = true
-        this.taskQueue = [] // clear future tasks
+        const queuedBuilds = this.taskQueue.splice(0)
+        queuedBuilds.forEach(queued => queued.resolve(false))
         if (this.currentExecution) {
             this.currentExecution.terminate()
+        } else if (!this.running) {
+            this.wasCancelled = false
         }
     }
 }

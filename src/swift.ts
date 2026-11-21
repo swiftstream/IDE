@@ -538,6 +538,7 @@ export class Swift {
         targetName: string,
         release: boolean,
         swiftArgs?: string[],
+        env?: NodeJS.ProcessEnv,
         androidTargetAPI?: string,
         androidSDKCompileVersion?: string,
         androidDroidLogs?: boolean,
@@ -661,8 +662,11 @@ export class Swift {
         if (!fs.existsSync(`${projectDirectory}/Package.swift`)) {
             throw `Missing Package.swift file`
         }
-        var env = process.env
-        env.SWIFT_MODE = `${options.type}`.toUpperCase()
+        const env = {
+            ...process.env,
+            ...(options.env ?? {}),
+            SWIFT_MODE: `${options.type}`.toUpperCase()
+        }
         try {
             if (options.abortHandler.isCancelled) return
             print(`🧰 ${this.stream.toolchain.swiftPath} ${args.join(' ')}`, LogLevel.Verbose)
