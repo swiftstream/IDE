@@ -114,6 +114,8 @@ Once the maintainer declares the repository to be in release-finalization/releas
 
 This release-phase rule overrides convenience patterns that may be acceptable during ordinary feature development, experimentation, or isolated research. Once release finalization begins, workspace identity must remain singular and obvious.
 
+Detailed semantic-tag, post-tag VSIX, Marketplace publication, verification, and immediate release-announcement rules are owned by `RELEASE_PUBLICATION.md`. Public announcement prose is owned by `PUBLIC_WRITING_STYLE.md`.
+
 ## Documentation Synchronization
 
 After accepted implementation/correction, update only stable owners whose durable facts changed: architecture, source map, project memory, open decisions, work state, testing/style policy, skills, or workflow.

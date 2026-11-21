@@ -21,7 +21,7 @@ Do not bulk-load `.agent/architecture/**`, `.agent/skills/**`, all stream folder
 3. Use `ARCH_INDEX.md` to identify the primary architecture owner.
 4. Load that owner.
 5. Add at most two supporting owners only when the task crosses their boundaries.
-6. Load `STYLE_GUIDELINES.md` for production/test/config/template edits and `TESTING_RULES.md` when validation/test design is relevant. Policy docs do not consume architecture slots.
+6. Load `STYLE_GUIDELINES.md` for production/test/config/template edits and `TESTING_RULES.md` when validation/test design is relevant. Policy docs do not consume architecture slots. For release publication work, load `RELEASE_PUBLICATION.md`; for public release wording or announcement drafting, also load `PUBLIC_WRITING_STYLE.md`.
 7. Use `SOURCE_MAP.md` before broad source discovery; inspect exact source/config/assets/tests needed by the task.
 8. Use `SKILL_INDEX.md` only when a concrete operational procedure applies.
 9. Route external dependency/reference research through `REFERENCE_PROJECTS.md` only when needed. Stable docs may not rely on persisted machine-local checkout paths.
