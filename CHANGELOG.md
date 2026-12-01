@@ -1,8 +1,14 @@
 # Changelog
-## [Unreleased]
+## [1.20.0] - 2026-12-02
 ### Added
 - Pure and Server streams now support editable workspace-persisted build and run arguments for separate debug and release configurations.
 - Embedded projects now use deterministic build-system discovery with persisted scheme-owned build orchestration, including Configure Build, Rebuild, Clean Build, and first-build autocomplete preparation.
+### Changed
+- Generated Web projects now require SwifWeb from `2.0.0-nightly.15` and support JavaScriptKit 0.64 runtime imports, including safe migration of IDE-generated Web runtime helpers while preserving customized helpers.
+- Swift 6 WebAssembly builds now isolate destination-only compiler and linker options through a SwiftPM toolset, preventing them from leaking into native host macro and plugin compilation.
+- Web Release builds now perform one serialized compatibility retry after a proven container OOM during Swift host compilation.
+- Web release optimization now enables mutable WebAssembly globals required by current Swift 6 output.
+- Web Hot Rebuild now clearly requires an initial Debug build and returns to an idle state when prerequisite debug artifacts are missing.
 ## [1.19.0] - 2026-11-21
 ### Added
 - Added official Swift 6.4.3 toolchains and SDK artifacts for Android, WebAssembly, and Static Linux, including Ubuntu 24.04 ARM64 and x86_64 toolchains.
