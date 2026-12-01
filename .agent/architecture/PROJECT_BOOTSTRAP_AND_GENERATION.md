@@ -56,3 +56,19 @@ Generated PWA Service images under `Sources/<ServiceTarget>/images/**` must be e
 
 Do not reintroduce those images as SwiftPM target resources: SwiftPM resource accessor generation adds a Foundation-backed WASM size/ICU dependency edge that this packaging boundary intentionally avoids.
 
+## `GEN-010` — Published Dependency Delivery Is a Separate Acceptance Surface
+
+When a generated consumer project depends on an external package by a published version requirement, compatibility with a locally edited/path/revision/branch candidate does not prove the production delivery path.
+
+If the acceptance claim is that a fresh user project receives a particular dependency generation, version, or compatibility level, validate the untouched generated manifest through ordinary remote package resolution. Record the resolved package tag/revision and the transitive dependency identity that matters to the claim.
+
+Local SwiftPM edits, path substitutions, branch/revision overrides, or hand-edited generated manifests may prove candidate compatibility, but they must be labeled as such and must not be promoted to fresh-user production acceptance.
+
+## `GEN-011` — Packaged-Extension User-Path Gates Are Not Replaceable by Generator Harnesses
+
+A deterministic/hosted wizard runner is useful for source-level generation evidence, but it is not automatically equivalent to the real installed-extension user path.
+
+When the maintainer explicitly owns the final packaged-extension gate, the maintainer manually builds the VSIX, installs/uses that VSIX, and creates the acceptance project through the real IDE GUI. Automation must not substitute those steps.
+
+The resulting consumer project becomes the acceptance artifact for package-resolution and runtime checks. Do not apply local dependency substitutions before inspecting the production-generated manifest and ordinary remote resolution.
+

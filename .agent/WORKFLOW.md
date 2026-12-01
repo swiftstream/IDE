@@ -68,6 +68,8 @@ Examples:
 
 - devcontainer/toolchain change -> inspect generated `.devcontainer/devcontainer.json` plus relevant Dockerfile/config result;
 - project wizard change -> generate or deterministically exercise the affected project branch and inspect produced files;
+- cross-repository dependency/version change in generated output -> distinguish local-candidate compatibility from production delivery; when claiming the fresh-user path, inspect the untouched generated manifest and ordinary remote resolution without local/path/branch/revision substitution;
+- when the maintainer explicitly owns a final packaged-extension user-path gate, the maintainer's manual VSIX build/install and GUI project creation are required evidence and must not be replaced by a hosted wizard runner;
 - Handlebars/template change -> render with representative payload and inspect output;
 - schema change -> validate representative accepted/rejected configurations;
 - feature package + adapter change -> verify package metadata/install shape and TypeScript integration boundary.
