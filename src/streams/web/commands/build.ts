@@ -18,7 +18,7 @@ import { proceedHTML } from './build/proceedHTML'
 import { proceedIndex } from './build/proceedIndex'
 import { proceedWasmFile } from './build/proceedWasmFile'
 import { awaitGzipping, shouldAwaitGzipping } from './build/awaitGzipping'
-import { wsSendBuildError, wsSendBuildProgress, wsSendBuildStarted, wsSendHotReload } from './webSocketServer'
+import { wsSendBuildAborted, wsSendBuildError, wsSendBuildProgress, wsSendBuildStarted, wsSendHotReload } from './webSocketServer'
 import { listOfAdditionalJSFiles, proceedAdditionalJS } from './build/proceedAdditionalJS'
 import { awaitBrotling, shouldAwaitBrotling } from './build/awaitBrotling'
 import { restartLSPCommand } from '../../../commands/restartLSP'
@@ -341,12 +341,22 @@ export async function hotRebuildSwift(webStream: WebStream, params: HotRebuildSw
 				const target = targetsToRebuild[i]
 				if (buildType == SwiftBuildType.Native) {
 					if (!fs.existsSync(`${projectDirectory}/.build/debug/${target}`)) {
-						print('🙅‍♂️ Hot rebuilding aborted. Build the whole project at least once first.', LogLevel.Detailed)
+						print('🙅‍♂️ Hot rebuilding aborted. Run the whole project in Debug mode at least once first.', LogLevel.Detailed)
+                        awaitingHotRebuildSwift = []
+                        webStream.setBuildingDebug(false)
+                        webStream.setHotBuildingSwift(false)
+                        sidebarTreeView?.refresh()
+                        wsSendBuildAborted()
 						return
 					}
 				} else if (buildType == SwiftBuildType.Wasi) {
 					if (!fs.existsSync(`${projectDirectory}/.build/.${buildType}/debug/${target}.wasm`)) {
-						print('🙅‍♂️ Hot rebuilding aborted. Build the whole project at least once first.', LogLevel.Detailed)
+						print('🙅‍♂️ Hot rebuilding aborted. Run the whole project in Debug mode at least once first.', LogLevel.Detailed)
+                        awaitingHotRebuildSwift = []
+                        webStream.setBuildingDebug(false)
+                        webStream.setHotBuildingSwift(false)
+                        sidebarTreeView?.refresh()
+                        wsSendBuildAborted()
 						return
 					}
 				}
