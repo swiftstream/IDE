@@ -69,6 +69,7 @@ suite('SwiftPM runnable binary path selection', () => {
             [
                 '-Os',
                 '--enable-bulk-memory',
+                '--enable-mutable-globals',
                 '--enable-sign-ext',
                 '--enable-nontrapping-float-to-int',
                 '/tmp/app.wasm',

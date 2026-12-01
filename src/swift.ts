@@ -9,12 +9,26 @@ import { isString } from './helpers/isString'
 import { FileWithError } from './sidebarTreeView'
 import { Stream } from './streams/stream'
 import { commands, ProgressLocation, ShellExecution, Task, TaskExecution, TaskProvider, tasks, TaskScope, Terminal, window } from 'vscode'
-import { AbortHandler } from './bash'
+import { AbortHandler, BashError, BashResult } from './bash'
 import { SwiftPackageDump } from './swiftPackageDump'
 import { DevContainerConfig } from './devContainerConfig'
 import { AndroidStreamConfig } from './androidStreamConfig'
 import { getAndroidCompatibility } from './toolchain'
-import { getWasiBuildConfiguration } from './wasiBuild'
+import {
+    getWasiBuildConfiguration,
+    hasWasiReleaseCompatibilityArgumentConflict,
+    legacyWasiDestinationForwardingArguments,
+    materializeSwift6WasmReactorToolset,
+    promoteValidatedWasmArtifact,
+    readWasiOOMKillCount,
+    swift6WasmDestinationToolsetArguments,
+    swift6WasmReactorToolsetPath,
+    swift6WasmReleaseCanonicalArtifactPath,
+    swift6WasmReleaseCompatibilityBuildArguments,
+    swift6WasmReleaseFallbackArtifactPath,
+    swift6WasmReleaseFallbackBuildPath,
+    wasiOOMKillCountIncreased
+} from './wasiBuild'
 
 export interface AndroidBuildIdentity {
     configuration: 'debug' | 'release'
@@ -116,6 +130,7 @@ export function validateAndroidSwiftArgs(swiftArgs: string[]): void {
 
 export class Swift {
     private packageDump: SwiftPackageDump
+    private wasiReleaseLowMemoryCompatibility = false
 
     constructor(private stream: Stream) {
         this.packageDump = new SwiftPackageDump(stream)
@@ -574,6 +589,8 @@ export class Swift {
             '--build-path', options.type == SwiftBuildType.Native ? './.build' : `./.build/.${options.type}`,
             ...allowedSwiftArgs
         ]
+        let wasmToolsetPath: string | undefined
+        let wasiTargetTriple: string | undefined
         switch (options.mode) {
             case SwiftBuildMode.Standard:
                 if (Swift.v5Mode) args.push('--enable-test-discovery')
@@ -592,22 +609,19 @@ export class Swift {
                 break
             case SwiftBuildMode.Wasi: {
                 const wasiBuild = getWasiBuildConfiguration(Swift.v5Mode, process.env.S_ARTIFACT_WASI_URL)
+                wasiTargetTriple = wasiBuild.targetTriple
                 if (Swift.v5Mode) args.push('--enable-test-discovery')
                 if (Swift.v5Mode) args.push(...['--triple', 'wasm32-unknown-wasi'])
                 else args.push(...['--swift-sdk', wasiBuild.swiftSDK])
                 args.push(...['--static-swift-stdlib'])
                 // MEMO: -Xlinker -s is redundant because wasm-strip is more efficient
-                args.push(...['-Xswiftc', '-DJAVASCRIPTKIT_WITHOUT_WEAKREFS'])
-                args.push(...['-Xswiftc', '-Xclang-linker'])
-                args.push(...['-Xswiftc', '-mexec-model=reactor'])
                 if (Swift.v5Mode) {
-                    args.push(...['-Xlinker', '-lCoreFoundation'])
-                    args.push(...['-Xlinker', '-licuuc'])
-                    args.push(...['-Xlinker', '-licui18n'])
-                    args.push(...['-Xlinker', '--stack-first'])
-                    args.push(...['-Xlinker', '--export=main'])
+                    args.push(...legacyWasiDestinationForwardingArguments())
                 } else {
-                    args.push(...['-Xlinker', '--export-if-defined=__main_argc_argv'])
+                    wasmToolsetPath = swift6WasmReactorToolsetPath(projectDirectory!)
+                    // Swift 6 destination-only options go through the toolset so they
+                    // never leak into native host macro/plugin compilation.
+                    args.push(...swift6WasmDestinationToolsetArguments(wasmToolsetPath))
                 }
                 break
             }
@@ -615,18 +629,10 @@ export class Swift {
                 if (Swift.v5Mode) throw `Wasi Preview 1 (threads) SDK is not available for Swift 5`
                 args.push(...['--swift-sdk', 'wasm32-unknown-wasip1-threads'])
                 args.push(...['--static-swift-stdlib'])
-                args.push(...['-Xswiftc', '-DJAVASCRIPTKIT_WITHOUT_WEAKREFS'])
-                args.push(...['-Xswiftc', '-Xclang-linker'])
-                args.push(...['-Xswiftc', '-mexec-model=reactor'])
-                if (Swift.v5Mode) {
-                    args.push(...['-Xlinker', '-lCoreFoundation'])
-                    args.push(...['-Xlinker', '-licuuc'])
-                    args.push(...['-Xlinker', '-licui18n'])
-                    args.push(...['-Xlinker', '--stack-first'])
-                    args.push(...['-Xlinker', '--export=main'])
-                } else {
-                    args.push(...['-Xlinker', '--export-if-defined=__main_argc_argv'])
-                }
+                wasmToolsetPath = swift6WasmReactorToolsetPath(projectDirectory!)
+                // Swift 6 destination-only options go through the toolset so they
+                // never leak into native host macro/plugin compilation.
+                args.push(...swift6WasmDestinationToolsetArguments(wasmToolsetPath))
                 break
             case SwiftBuildMode.AndroidArm64: {
                 args.push(...['--swift-sdk', androidIdentity!.swiftSDK])
@@ -669,13 +675,15 @@ export class Swift {
         }
         try {
             if (options.abortHandler.isCancelled) return
+            if (wasmToolsetPath) materializeSwift6WasmReactorToolset(wasmToolsetPath)
             print(`🧰 ${this.stream.toolchain.swiftPath} ${args.join(' ')}`, LogLevel.Verbose)
-            const result = await this.stream.bash.execute({
+            const runBuild = (buildArguments: string[], avoidPrintingError = false): Promise<BashResult> => this.stream.bash.execute({
                 path: this.stream.toolchain.swiftPath,
                 description: `build swift`,
                 cwd: projectDirectory,
                 env: env,
                 abortHandler: options.abortHandler,
+                avoidPrintingError,
                 processInstanceHandler: (process) => {
                     options.abortHandler.addProcess(process)
                     if (options.abortHandler.isCancelled) return
@@ -688,7 +696,52 @@ export class Swift {
                         }
                     })
                 }
-            }, args)
+            }, buildArguments)
+            const wasiReleaseRecoveryEligible = Swift.v6Mode && options.mode === SwiftBuildMode.Wasi && options.release
+            const recoveryConflictsWithSwiftArgs = hasWasiReleaseCompatibilityArgumentConflict(allowedSwiftArgs)
+            const useLowMemoryCompatibility = wasiReleaseRecoveryEligible && this.wasiReleaseLowMemoryCompatibility && !recoveryConflictsWithSwiftArgs
+            const mayRecoverThisBuild = wasiReleaseRecoveryEligible && !this.wasiReleaseLowMemoryCompatibility && !recoveryConflictsWithSwiftArgs
+            let result: BashResult
+            if (useLowMemoryCompatibility) {
+                const fallbackBuildPath = swift6WasmReleaseFallbackBuildPath(projectDirectory!)
+                const compatibilityArguments = swift6WasmReleaseCompatibilityBuildArguments(args, fallbackBuildPath)
+                result = await runBuild(compatibilityArguments)
+                promoteValidatedWasmArtifact(
+                    swift6WasmReleaseFallbackArtifactPath(projectDirectory!, wasiTargetTriple!, options.targetName),
+                    swift6WasmReleaseCanonicalArtifactPath(projectDirectory!, options.targetName)
+                )
+            } else if (mayRecoverThisBuild) {
+                const oomKillCountBefore = readWasiOOMKillCount()
+                try {
+                    result = await runBuild(args, oomKillCountBefore !== undefined)
+                } catch (defaultBuildError) {
+                    if (options.abortHandler.isCancelled) return
+                    const oomKillCountAfter = readWasiOOMKillCount()
+                    if (!wasiOOMKillCountIncreased(oomKillCountBefore, oomKillCountAfter)) {
+                        if (
+                            oomKillCountBefore !== undefined &&
+                            defaultBuildError instanceof BashError &&
+                            defaultBuildError.code !== undefined &&
+                            defaultBuildError.code !== 0
+                        ) {
+                            print(defaultBuildError.description, LogLevel.Normal)
+                        }
+                        throw defaultBuildError
+                    }
+
+                    this.wasiReleaseLowMemoryCompatibility = true
+                    print('Container memory killed the Swift Release host compile; retrying this target once in serialized WASI compatibility mode.', LogLevel.Normal)
+                    const fallbackBuildPath = swift6WasmReleaseFallbackBuildPath(projectDirectory!)
+                    const compatibilityArguments = swift6WasmReleaseCompatibilityBuildArguments(args, fallbackBuildPath)
+                    result = await runBuild(compatibilityArguments)
+                    promoteValidatedWasmArtifact(
+                        swift6WasmReleaseFallbackArtifactPath(projectDirectory!, wasiTargetTriple!, options.targetName),
+                        swift6WasmReleaseCanonicalArtifactPath(projectDirectory!, options.targetName)
+                    )
+                }
+            } else {
+                result = await runBuild(args)
+            }
             if (options.abortHandler.isCancelled) return
             if (result.code != 0) {
                 throw { stdout: '', stderr: result.stderr, error: { code: result.code } }

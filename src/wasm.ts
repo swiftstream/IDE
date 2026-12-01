@@ -11,6 +11,7 @@ export function wasmOptArguments(fullPath: string): string[] {
     return [
         '-Os',
         '--enable-bulk-memory',
+        '--enable-mutable-globals',
         '--enable-sign-ext',
         '--enable-nontrapping-float-to-int',
         fullPath,

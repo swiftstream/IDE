@@ -1,5 +1,5 @@
 import * as fs from 'fs'
-import { projectDirectory, webStream } from '../../../../extension'
+import { extensionContext, projectDirectory, webStream } from '../../../../extension'
 import { getLastModifiedDate, LastModifiedDateType, wasFileModified, wasPathModified } from '../../../../helpers/filesHelper'
 import { appTargetName, buildDevFolder, buildProdFolder, webSourcesFolder } from '../../../../streams/web/webStream'
 import { buildStatus, print } from '../../../../streams/stream'
@@ -7,6 +7,7 @@ import { LogLevel } from '../../../../streams/stream'
 import { WebpackMode } from '../../../../webpack'
 import { TimeMeasure } from '../../../../helpers/timeMeasureHelper'
 import { AbortHandler } from '../../../../bash'
+import { migrateWebRuntimeStartTask } from './webRuntimeCompatibility'
 
 export async function buildWebSourcesForAllTargets(options: {
     targets: string[],
@@ -15,6 +16,8 @@ export async function buildWebSourcesForAllTargets(options: {
     parallel: boolean,
     abortHandler: AbortHandler
 }) {
+    if (options.abortHandler.isCancelled) return
+    migrateWebRuntimeStartTaskForBuild()
     if (!options.parallel) {
         print('Building web sources one by one', LogLevel.Verbose)
         for (let i = 0; i < options.targets.length; i++) {
@@ -38,6 +41,27 @@ export async function buildWebSourcesForAllTargets(options: {
                 abortHandler: options.abortHandler
             })
         }))
+    }
+}
+// Runs once per buildWebSourcesForAllTargets call, before any per-target webpack work,
+// so every target of this build instantiates against an upgraded Web runtime helper.
+// Customized helper bytes are never overwritten; only the exact known IDE-generated
+// legacy bytes are migrated to the canonical carrier.
+function migrateWebRuntimeStartTaskForBuild() {
+    const migrationResult = migrateWebRuntimeStartTask({
+        projectStartTaskPath: `${projectDirectory}/${webSourcesFolder}/wasi/startTask.js`,
+        canonicalStartTaskPath: `${extensionContext.extensionPath}/assets/Sources/web/wasi/startTask.js`
+    })
+    switch (migrationResult) {
+        case 'migratedLegacy':
+            print('Web sources: generated `wasi/startTask.js` runtime helper was upgraded for JavaScriptKit 0.64 bjs compatibility', LogLevel.Detailed)
+            break
+        case 'preservedCustom':
+            print('Web sources: customized `wasi/startTask.js` was preserved, automatic runtime helper migration was skipped', LogLevel.Detailed)
+            break
+        case 'missing':
+            print('Web sources: `wasi/startTask.js` is absent in web sources, runtime helper migration was skipped', LogLevel.Verbose)
+            break
     }
 }
 async function buildWebSources(options: {

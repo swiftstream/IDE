@@ -85,6 +85,54 @@ export const startWasiTask = async (wasi, target, isService) => {
         }
     }
 
+    // JavaScriptKit 0.64 (swiftwasm/JavaScriptKit @ 0628da70ac182ec34adfa8731195c9c5a82ef83a,
+    // Plugins/PackageToJS/Templates/instantiate.js) requires the `bjs` import namespace to
+    // exist even for packages without BridgeJS-generated code, so the module can instantiate.
+    // Every stub is fail-closed: if real BridgeJS-generated code ever calls one of them,
+    // it throws the exact upstream error instead of silently no-op'ing.
+    const unexpectedBjsCall = () => {
+        throw new Error("Unexpected call to BridgeJS function")
+    }
+    wasmImports.bjs = {
+        swift_js_return_string: unexpectedBjsCall,
+        swift_js_init_memory: unexpectedBjsCall,
+        swift_js_make_js_string: unexpectedBjsCall,
+        swift_js_init_memory_with_result: unexpectedBjsCall,
+        swift_js_throw: unexpectedBjsCall,
+        swift_js_retain: unexpectedBjsCall,
+        swift_js_release: unexpectedBjsCall,
+        swift_js_push_i32: unexpectedBjsCall,
+        swift_js_push_f32: unexpectedBjsCall,
+        swift_js_push_f64: unexpectedBjsCall,
+        swift_js_push_string: unexpectedBjsCall,
+        swift_js_pop_i32: unexpectedBjsCall,
+        swift_js_pop_f32: unexpectedBjsCall,
+        swift_js_pop_f64: unexpectedBjsCall,
+        swift_js_return_optional_bool: unexpectedBjsCall,
+        swift_js_return_optional_int: unexpectedBjsCall,
+        swift_js_return_optional_string: unexpectedBjsCall,
+        swift_js_return_optional_double: unexpectedBjsCall,
+        swift_js_return_optional_float: unexpectedBjsCall,
+        swift_js_return_optional_heap_object: unexpectedBjsCall,
+        swift_js_return_optional_object: unexpectedBjsCall,
+        swift_js_get_optional_int_presence: unexpectedBjsCall,
+        swift_js_get_optional_int_value: unexpectedBjsCall,
+        swift_js_get_optional_string: unexpectedBjsCall,
+        swift_js_get_optional_float_presence: unexpectedBjsCall,
+        swift_js_get_optional_float_value: unexpectedBjsCall,
+        swift_js_get_optional_double_presence: unexpectedBjsCall,
+        swift_js_get_optional_double_value: unexpectedBjsCall,
+        swift_js_get_optional_heap_object_pointer: unexpectedBjsCall,
+        swift_js_push_pointer: unexpectedBjsCall,
+        swift_js_pop_pointer: unexpectedBjsCall,
+        swift_js_push_i64: unexpectedBjsCall,
+        swift_js_pop_i64: unexpectedBjsCall,
+        swift_js_closure_unregister: unexpectedBjsCall,
+        swift_js_push_typed_array: unexpectedBjsCall,
+        swift_js_make_promise: unexpectedBjsCall,
+        bjs_core_register_type_handles: unexpectedBjsCall
+    }
+
     const module = await WebAssembly.instantiate(wasmBytes, wasmImports)
 
     // Node support
